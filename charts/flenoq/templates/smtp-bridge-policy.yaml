@@ -1,0 +1,24 @@
+{{- if .Values.smtpBridge.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-smtp-bridge
+spec:
+  podSelector:
+    matchLabels: {app: {{ .Release.Name }}-worker}
+  policyTypes: [Ingress]
+  {{- if .Values.smtpBridge.allowedFrom }}
+  ingress:
+    - from:
+        {{- range .Values.smtpBridge.allowedFrom }}
+        {{- if not (or (and .podSelector .podSelector.matchLabels) (and .namespaceSelector .namespaceSelector.matchLabels) (and .ipBlock .ipBlock.cidr)) }}
+        {{- fail "smtpBridge.allowedFrom requires explicit matchLabels or an ipBlock CIDR" }}
+        {{- end }}
+        - {{- toYaml . | nindent 10 }}
+        {{- end }}
+      ports:
+        - {protocol: TCP, port: {{ .Values.smtpBridge.port }}}
+  {{- else }}
+  ingress: []
+  {{- end }}
+{{- end }}

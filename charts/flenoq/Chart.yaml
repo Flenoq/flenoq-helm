@@ -1,0 +1,6 @@
+apiVersion: v2
+name: flenoq
+description: Flenoq application with a single public dashboard origin
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

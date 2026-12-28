@@ -1,0 +1,49 @@
+publicUrl: https://emails.example.com
+serverImage: flenoq-server:dev
+dashboardImage: flenoq-dashboard:dev
+apiSecret: flenoq-api-env
+workerSecret: flenoq-worker-env
+apiReplicas: 1
+workerReplicas: 1
+dashboardReplicas: 1
+# Optional integrations. Credentials and TLS material must exist in Secrets.
+assetsS3:
+  enabled: false
+  endpoint: ""
+  publicEndpoint: ""
+  region: us-east-1
+  bucket: ""
+  allowHttp: false
+  credentialsSecret: ""
+  accessKeyKey: access-key
+  secretKeyKey: secret-key
+systemMail:
+  enabled: false
+  host: ""
+  port: 587
+  tls: starttls
+  from: ""
+  authSecret: ""
+  usernameKey: username
+  passwordKey: password
+  templates:
+    configMap: ""
+    key: templates.json
+smtpBridge:
+  enabled: false
+  port: 2525
+  tlsSecret: ""
+  certKey: tls.crt
+  privateKeyKey: tls.key
+  # Kubernetes NetworkPolicyPeer entries; empty denies all ingress.
+  allowedFrom: []
+networkPolicy:
+  enabled: true
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {cpu: "1", memory: 512Mi}
+ingress:
+  enabled: false
+  className: ""
+  host: emails.example.com
+  tlsSecret: ""

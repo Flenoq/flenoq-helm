@@ -1,0 +1,23 @@
+assetsS3:
+  enabled: true
+  endpoint: https://s3.internal.example
+  publicEndpoint: https://s3.example.com
+  bucket: flenoq-assets
+  credentialsSecret: s3-credentials
+systemMail:
+  enabled: true
+  host: smtp.example.com
+  from: system@example.com
+  authSecret: smtp-credentials
+  templates:
+    configMap: system-mail-templates
+smtpBridge:
+  enabled: true
+  tlsSecret: bridge-tls
+  allowedFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: applications
+      podSelector:
+        matchLabels:
+          app: trusted-mail-client

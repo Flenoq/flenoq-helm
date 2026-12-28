@@ -1,0 +1,172 @@
+{{- $name := .Release.Name }}
+{{- include "flenoq.validateIntegrations" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-server
+spec:
+  replicas: {{ .Values.apiReplicas }}
+  selector:
+    matchLabels: {app: {{ $name }}-server}
+  template:
+    metadata:
+      labels: {app: {{ $name }}-server}
+    spec:
+      containers:
+        - name: server
+          image: {{ .Values.serverImage | quote }}
+          envFrom:
+            - secretRef: {name: {{ .Values.apiSecret }}}
+          env:
+            - name: FLENOQ_PUBLIC_URL
+              value: {{ .Values.publicUrl | quote }}
+            - name: FLENOQ_MODE
+              value: api
+            {{- include "flenoq.s3Env" . | nindent 12 }}
+            {{- include "flenoq.systemMailEnv" . | nindent 12 }}
+          {{- if and .Values.systemMail.enabled .Values.systemMail.templates.configMap }}
+          volumeMounts: {{- include "flenoq.mailMount" . | nindent 12 }}
+          {{- end }}
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /health/ready, port: http}
+          livenessProbe:
+            httpGet: {path: /health/live, port: http}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+      {{- if and .Values.systemMail.enabled .Values.systemMail.templates.configMap }}
+      volumes: {{- include "flenoq.mailVolume" . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-server
+spec:
+  type: ClusterIP
+  selector: {app: {{ $name }}-server}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-worker
+spec:
+  replicas: {{ .Values.workerReplicas }}
+  selector:
+    matchLabels: {app: {{ $name }}-worker}
+  template:
+    metadata:
+      labels: {app: {{ $name }}-worker}
+    spec:
+      {{- if .Values.smtpBridge.enabled }}
+      securityContext: {fsGroup: 10001}
+      {{- end }}
+      containers:
+        - name: worker
+          image: {{ .Values.serverImage | quote }}
+          envFrom:
+            - secretRef: {name: {{ .Values.workerSecret }}}
+          env:
+            - name: FLENOQ_PUBLIC_URL
+              value: {{ .Values.publicUrl | quote }}
+            - name: FLENOQ_MODE
+              value: worker
+            {{- include "flenoq.systemMailEnv" . | nindent 12 }}
+            {{- if .Values.smtpBridge.enabled }}
+            - name: FLENOQ_SMTP_BRIDGE_ADDR
+              value: {{ printf "0.0.0.0:%d" (int .Values.smtpBridge.port) | quote }}
+            - name: FLENOQ_SMTP_BRIDGE_CERT
+              value: /var/run/flenoq/smtp-tls/tls.crt
+            - name: FLENOQ_SMTP_BRIDGE_KEY
+              value: /var/run/flenoq/smtp-tls/tls.key
+          ports:
+            - {name: smtp-bridge, containerPort: {{ .Values.smtpBridge.port }}}
+            {{- end }}
+          {{- if or (and .Values.systemMail.enabled .Values.systemMail.templates.configMap) .Values.smtpBridge.enabled }}
+          volumeMounts:
+            {{- include "flenoq.mailMount" . | nindent 12 }}
+            {{- if .Values.smtpBridge.enabled }}
+            - name: smtp-bridge-tls
+              mountPath: /var/run/flenoq/smtp-tls
+              readOnly: true
+            {{- end }}
+          {{- end }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+      {{- if or (and .Values.systemMail.enabled .Values.systemMail.templates.configMap) .Values.smtpBridge.enabled }}
+      volumes:
+        {{- include "flenoq.mailVolume" . | nindent 8 }}
+        {{- if .Values.smtpBridge.enabled }}
+        - name: smtp-bridge-tls
+          secret:
+            secretName: {{ .Values.smtpBridge.tlsSecret | quote }}
+            defaultMode: 0440
+            items:
+              - {key: {{ .Values.smtpBridge.certKey | quote }}, path: tls.crt}
+              - {key: {{ .Values.smtpBridge.privateKeyKey | quote }}, path: tls.key}
+        {{- end }}
+      {{- end }}
+{{- if .Values.smtpBridge.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-smtp-bridge
+spec:
+  type: ClusterIP
+  selector: {app: {{ $name }}-worker}
+  ports:
+    - {name: smtp-bridge, port: {{ .Values.smtpBridge.port }}, targetPort: smtp-bridge}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-dashboard
+spec:
+  replicas: {{ .Values.dashboardReplicas }}
+  selector:
+    matchLabels: {app: {{ $name }}-dashboard}
+  template:
+    metadata:
+      labels: {app: {{ $name }}-dashboard}
+    spec:
+      containers:
+        - name: dashboard
+          image: {{ .Values.dashboardImage | quote }}
+          env:
+            - name: FLENOQ_INTERNAL_URL
+              value: {{ printf "http://%s-server:8080" $name | quote }}
+            - name: PORT
+              value: "3000"
+          ports:
+            - {name: http, containerPort: 3000}
+          readinessProbe:
+            httpGet: {path: /health/ready, port: http}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-dashboard
+spec:
+  type: ClusterIP
+  selector: {app: {{ $name }}-dashboard}
+  ports:
+    - {name: http, port: 3000, targetPort: http}
